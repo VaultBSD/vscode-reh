@@ -114,14 +114,15 @@ jobs:
       - name: Publish release assets
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           DISTVERSION: ${{ inputs.version }}
           COMMIT: ${{ inputs.commit }}
         run: |
           ls -lh vscode-reh-*.tar.gz
-          if gh release view "$DISTVERSION" >/dev/null 2>&1; then
-            gh release upload "$DISTVERSION" vscode-reh-*.tar.gz --clobber
+          if gh release view "$DISTVERSION" -R "$GH_REPO" >/dev/null 2>&1; then
+            gh release upload "$DISTVERSION" vscode-reh-*.tar.gz -R "$GH_REPO" --clobber
           else
-            gh release create "$DISTVERSION" vscode-reh-*.tar.gz \
+            gh release create "$DISTVERSION" vscode-reh-*.tar.gz -R "$GH_REPO" \
               --title "VS Code REH $DISTVERSION" \
               --notes "Remote Extension Host archives built from microsoft/vscode commit $COMMIT."
           fi
