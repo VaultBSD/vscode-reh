@@ -44,7 +44,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config python3 jq libsecret-1-dev libkrb5-dev
+            build-essential pkg-config python3 jq libsecret-1-dev libkrb5-dev libx11-dev libxkbfile-dev
 
       - name: Clone microsoft/vscode at pinned commit
         run: |
