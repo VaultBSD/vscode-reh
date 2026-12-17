@@ -19,6 +19,7 @@ jobs:
   build-linux:
     name: Build vscode-reh (linux-${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
+    container: ubuntu:22.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -29,6 +30,12 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     steps:
+      - name: Install system build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git xz-utils build-essential pkg-config python3 jq libsecret-1-dev libkrb5-dev libx11-dev libxkbfile-dev
+
       - name: Checkout vscode-reh repo
         uses: actions/checkout@v4
 
@@ -39,12 +46,6 @@ jobs:
 
       - name: Enable Corepack / pnpm
         run: corepack enable
-
-      - name: Install system build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config python3 jq libsecret-1-dev libkrb5-dev libx11-dev libxkbfile-dev
 
       - name: Clone microsoft/vscode at pinned commit
         run: |
