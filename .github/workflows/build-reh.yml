@@ -1,0 +1,124 @@
+name: Build and publish vscode-reh
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "VS Code version (e.g. 1.151.0)"
+        required: true
+        type: string
+      commit:
+        description: "microsoft/vscode commit SHA"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Build vscode-reh (linux-${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - name: Checkout vscode-reh repo
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Enable Corepack / pnpm
+        run: corepack enable
+
+      - name: Install system build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config python3 jq libsecret-1-dev libkrb5-dev
+
+      - name: Clone microsoft/vscode at pinned commit
+        run: |
+          git init vscode-src
+          cd vscode-src
+          git remote add origin https://github.com/microsoft/vscode.git
+          git fetch --depth 1 origin "${{ inputs.commit }}"
+          git checkout FETCH_HEAD
+
+      - name: Patch product.json and gulpfile.reh.ts
+        env:
+          DISTVERSION: ${{ inputs.version }}
+          FILESDIR: ${{ github.workspace }}/files
+        run: |
+          sh "$FILESDIR/update-product-json.sh" "$PWD/vscode-src"
+          node -e '
+            const fs = require("fs");
+            const p = "vscode-src/build/gulpfile.reh.ts";
+            let s = fs.readFileSync(p, "utf8");
+            const anchor = "json.agentSdks = agentSdks;\n\t\t\t\t\t}\n\t\t\t\t}";
+            if (!s.includes(anchor)) throw new Error("anchor not found in gulpfile.reh.ts");
+            const insert = anchor + `\n\t\t\t\tjson.serverDownloadUrlTemplate = \x27https://github.com/VaultBSD/vscode-reh/releases/download/${process.env.DISTVERSION}/vscode-reh-\${os}-\${arch}-${process.env.DISTVERSION}.tar.gz\x27;`;
+            fs.writeFileSync(p, s.replace(anchor, insert));
+          '
+
+      - name: Install pnpm dependencies
+        working-directory: vscode-src
+        run: pnpm install --frozen-lockfile
+
+      - name: Build vscode-reh-linux-${{ matrix.arch }}-min
+        working-directory: vscode-src
+        env:
+          BUILD_SOURCEVERSION: ${{ inputs.commit }}
+          VSCODE_QUALITY: stable
+          NODE_OPTIONS: "--max-old-space-size=8192"
+        run: pnpm run gulp "vscode-reh-linux-${{ matrix.arch }}-min"
+
+      - name: Package tarball
+        env:
+          DISTVERSION: ${{ inputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          OUT="vscode-reh-linux-${ARCH}"
+          test -d "$OUT"
+          test -x "$OUT/bin/code-server-oss"
+          tar -czf "vscode-reh-linux-${ARCH}-${DISTVERSION}.tar.gz" -C "$OUT" .
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vscode-reh-linux-${{ matrix.arch }}-${{ inputs.version }}
+          path: vscode-reh-linux-${{ matrix.arch }}-${{ inputs.version }}.tar.gz
+
+  publish-release:
+    name: Create or update GitHub Release
+    needs: [build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built artifacts
+        uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISTVERSION: ${{ inputs.version }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          ls -lh vscode-reh-*.tar.gz
+          if gh release view "$DISTVERSION" >/dev/null 2>&1; then
+            gh release upload "$DISTVERSION" vscode-reh-*.tar.gz --clobber
+          else
+            gh release create "$DISTVERSION" vscode-reh-*.tar.gz \
+              --title "VS Code REH $DISTVERSION" \
+              --notes "Remote Extension Host archives built from microsoft/vscode commit $COMMIT."
+          fi
