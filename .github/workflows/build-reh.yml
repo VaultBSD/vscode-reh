@@ -72,11 +72,14 @@ jobs:
 
       - name: Install pnpm dependencies
         working-directory: vscode-src
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: pnpm install --frozen-lockfile
 
       - name: Build vscode-reh-linux-${{ matrix.arch }}-min
         working-directory: vscode-src
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           BUILD_SOURCEVERSION: ${{ inputs.commit }}
           VSCODE_QUALITY: stable
           NODE_OPTIONS: "--max-old-space-size=8192"
